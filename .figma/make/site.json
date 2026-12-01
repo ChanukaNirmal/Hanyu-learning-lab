@@ -1,0 +1,11 @@
+{
+  "title": "Hanyu",
+  "description": "A Chinese learning platform for Sri Lankan students to explore courses, study with interactive lessons and exercises, use a multilingual dictionary, and manage learning progress.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
