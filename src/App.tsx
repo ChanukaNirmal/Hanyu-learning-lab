@@ -260,7 +260,7 @@ const pageFromHash = (): Page => {
 // Admin login: only the SHA-256 hash of the password is stored in the code.
 // Change ADMIN_PASSWORD_SHA256 to use a different password.
 const ADMIN_USERNAME = "admin";
-const ADMIN_PASSWORD_SHA256 = "12345678";
+const ADMIN_PASSWORD_SHA256 = "ac9689e2272427085e35b9d3e3e8bed88cb3434828b43b86fc0596cad4c6e270";
 const ADMIN_SESSION_KEY = "hanyu-admin-session";
 
 async function sha256Hex(text: string) {
