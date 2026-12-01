@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,13 +17,13 @@ import {
   Headphones,
   Languages,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageCircle,
   MoreHorizontal,
   NotebookPen,
   Plus,
   Search,
-  Settings,
   Sparkles,
   Trash2,
   Upload,
@@ -231,6 +231,43 @@ const initialExercises: ExerciseItem[] = [
   },
 ];
 
+const hskRequirements: { name: string; icon: LucideIcon }[] = [
+  { name: "Vocabulary", icon: Languages },
+  { name: "Grammar", icon: NotebookPen },
+  { name: "Papers", icon: FileText },
+  { name: "Textbook", icon: BookOpen },
+  { name: "Workbook", icon: Edit3 },
+  { name: "Mock Test", icon: ClipboardCheck },
+  { name: "Audio", icon: Headphones },
+];
+
+const pageKeys: Page[] = [
+  "home",
+  "classes",
+  "hsk",
+  "al",
+  "notes",
+  "exercises",
+  "dictionary",
+  "admin",
+];
+const pageToHash = (next: Page) => (next === "home" ? "#/" : `#/${next}`);
+const pageFromHash = (): Page => {
+  const key = window.location.hash.replace(/^#\/?/, "") as Page;
+  return pageKeys.includes(key) ? key : "home";
+};
+
+// Admin login: only the SHA-256 hash of the password is stored in the code.
+// Change ADMIN_PASSWORD_SHA256 to use a different password.
+const ADMIN_USERNAME = "admin";
+const ADMIN_PASSWORD_SHA256 = "57e066627ca02b32e8cafcead618b6f943039a98ab79a01d1ca2908e18204d7b";
+const ADMIN_SESSION_KEY = "hanyu-admin-session";
+
+async function sha256Hex(text: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 const words = [
   { zh: "你好", py: "Nǐ hǎo", si: "ආයුබෝවන් / හෙලෝ", en: "Hello", example: "你好，我是学生。" },
   { zh: "谢谢", py: "Xièxie", si: "ස්තුතියි", en: "Thank you", example: "谢谢老师。" },
@@ -241,7 +278,10 @@ const words = [
 ];
 
 function App() {
-  const [page, setPage] = useState<Page>("home");
+  const [page, setPage] = useState<Page>(pageFromHash);
+  const [adminAuthed, setAdminAuthed] = useState(
+    () => sessionStorage.getItem(ADMIN_SESSION_KEY) === "1",
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [language, setLanguage] = useState<"EN" | "中文">("EN");
   const [classes, setClasses] = useState(initialClasses);
@@ -249,10 +289,23 @@ function App() {
   const [exercises, setExercises] = useState(initialExercises);
   const [toast, setToast] = useState("");
 
+  // Keep the page in sync with the URL hash so every page has its own link.
+  useEffect(() => {
+    const syncPage = () => setPage(pageFromHash());
+    window.addEventListener("hashchange", syncPage);
+    return () => window.removeEventListener("hashchange", syncPage);
+  }, []);
+
   const navigate = (next: Page) => {
+    window.location.hash = pageToHash(next);
     setPage(next);
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const logoutAdmin = () => {
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    setAdminAuthed(false);
+    navigate("home");
   };
   const notify = (message: string) => {
     setToast(message);
@@ -298,9 +351,11 @@ function App() {
       {page === "notes" && <NotesPage notes={notes} notify={notify} />}
       {page === "exercises" && <ExercisesPage exercises={exercises} />}
       {page === "dictionary" && <DictionaryPage notify={notify} />}
-      {page === "admin" && (
+      {page === "admin" && !adminAuthed && <AdminLogin onLogin={() => setAdminAuthed(true)} />}
+      {page === "admin" && adminAuthed && (
         <AdminPortal
           navigate={navigate}
+          onLogout={logoutAdmin}
           classes={classes}
           setClasses={setClasses}
           notes={notes}
@@ -324,7 +379,14 @@ function App() {
 
 function Brand() {
   return (
-    <button className="brand" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+    <button
+      type="button"
+      className="brand"
+      onClick={() => {
+        window.location.hash = "#/";
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+    >
       <img src="/hanyu-logo.png" alt="Hanyu Learning Lab" />
       <span>
         <b>Learning Lab</b>
@@ -361,10 +423,6 @@ function PublicHeader({ page, navigate, mobileOpen, setMobileOpen, language, set
         >
           <Languages size={16} />
           {language}
-        </button>
-        <button className="button admin-button" onClick={() => navigate("admin")}>
-          <Settings size={16} />
-          Admin
         </button>
         <button className="mobile-button" onClick={() => setMobileOpen(!mobileOpen)}>
           {mobileOpen ? <X /> : <Menu />}
@@ -450,7 +508,7 @@ function Home({ navigate, classes, notes, exercises }: any) {
               listening and communication.
             </p>
             <strong>
-              Explore HSK 3 <ArrowRight />
+              Explore HSK levels <ArrowRight />
             </strong>
           </button>
           <button className="path-card dark" onClick={() => navigate("al")}>
@@ -702,6 +760,34 @@ function HSKCenter({ classes, notes, exercises, navigate, notify }: any) {
         navigate={navigate}
         notify={notify}
       />
+      <section className="section hub-content">
+        <div className="hub-block">
+          <div className="hub-heading">
+            <div>
+              <span className="section-eyebrow">REQUIREMENTS</span>
+              <h2>{level} learning resources</h2>
+            </div>
+          </div>
+          <div className="requirement-grid">
+            {hskRequirements.map(({ name, icon }) => {
+              const count = notes.filter(
+                (x: NoteItem) => x.course === level && x.category === name,
+              ).length;
+              return (
+                <ResourceLink
+                  key={name}
+                  icon={icon}
+                  title={name}
+                  meta={
+                    count ? `${count} published ${count === 1 ? "item" : "items"}` : "Coming soon"
+                  }
+                  onClick={() => navigate("notes")}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
@@ -1127,6 +1213,7 @@ function DictionaryPage({ notify }: { notify: (s: string) => void }) {
 
 function AdminPortal({
   navigate,
+  onLogout,
   classes,
   setClasses,
   notes,
@@ -1233,6 +1320,9 @@ function AdminPortal({
         </div>
         <button className="back-site" onClick={() => navigate("home")}>
           <ArrowLeft /> Back to website
+        </button>
+        <button className="back-site" onClick={onLogout}>
+          <LogOut /> Log out
         </button>
       </aside>
       <main className="admin-main">
@@ -1400,6 +1490,79 @@ function AdminPortal({
       {editor?.type === "exercise" && (
         <ExerciseForm item={editor.item} onClose={() => setEditor(null)} onSave={saveExercise} />
       )}
+    </div>
+  );
+}
+
+function AdminLogin({ onLogin }: { onLogin: () => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setChecking(true);
+    setError("");
+    try {
+      const passwordHash = await sha256Hex(password);
+      if (username.trim() === ADMIN_USERNAME && passwordHash === ADMIN_PASSWORD_SHA256) {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, "1");
+        onLogin();
+      } else {
+        setError("Incorrect username or password.");
+      }
+    } catch {
+      setError("Sign-in needs a secure connection (https or localhost). Please try again.");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div className="admin-login">
+      <form className="admin-login-card" onSubmit={submit}>
+        <Brand />
+        <span className="section-eyebrow">ADMIN PORTAL</span>
+        <h1>Sign in to manage content</h1>
+        <p>Only the Hanyu Learning Lab administrator can access this area.</p>
+        <label>
+          Username
+          <input
+            required
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+        </label>
+        <label>
+          Password
+          <input
+            required
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="login-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="button primary full large" disabled={checking}>
+          {checking ? "Checking..." : "Sign in"} <ArrowRight />
+        </button>
+        <button
+          type="button"
+          className="back-site"
+          onClick={() => {
+            window.location.hash = "#/";
+          }}
+        >
+          <ArrowLeft /> Back to website
+        </button>
+      </form>
     </div>
   );
 }
@@ -1704,6 +1867,11 @@ function NoteForm({ item, onClose, onSave }: any) {
               <option>Reading</option>
               <option>Translation</option>
               <option>Notices</option>
+              <option>Papers</option>
+              <option>Textbook</option>
+              <option>Workbook</option>
+              <option>Mock Test</option>
+              <option>Audio</option>
             </select>
           </label>
           <label>
@@ -1937,7 +2105,6 @@ function Footer({ navigate }: { navigate: (page: Page) => void }) {
       </div>
       <div className="footer-bottom">
         <span>© 2025 Hanyu Learning Lab · Interactive prototype</span>
-        <button onClick={() => navigate("admin")}>Admin portal</button>
       </div>
     </footer>
   );
